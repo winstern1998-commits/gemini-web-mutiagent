@@ -24,7 +24,7 @@ if __package__ in (None, ""):
 from server.prompt_builder import PromptBuilder
 from server.state_store import SwarmStateStore
 
-VERSION = "0.2.0"
+VERSION = "0.2.1"
 
 
 def load_or_create_token(data_dir: Path, explicit_token: Optional[str]) -> Tuple[str, Path]:
@@ -273,6 +273,14 @@ class SwarmRequestHandler(BaseHTTPRequestHandler):
             from server.state_store import generate_task_id
 
             task_id = str(body.get("task_id")).strip() if body.get("task_id") else generate_task_id()
+            role_seq = store.next_role_seq(role)
+            role_label = role[:1].upper() + role[1:] if role else "Worker"
+            raw_title = str(body.get("title", "")).strip()
+            if not raw_title:
+                first_line = next((ln.strip() for ln in spec.splitlines() if ln.strip()), "任务")
+                raw_title = first_line[:28]
+            session_title = f"{role_label}_{role_seq}：{raw_title}"
+
             if custom_prompt and isinstance(custom_prompt, str):
                 prompt = custom_prompt
             else:
@@ -284,6 +292,7 @@ class SwarmRequestHandler(BaseHTTPRequestHandler):
                     parent_task_id=parent_task_id,
                     bridge_card=bridge_card if isinstance(bridge_card, str) else None,
                     swarm_token=self.server.token,  # type: ignore[attr-defined]
+                    session_title=session_title,
                 )
 
             task = store.dispatch_task(
@@ -294,6 +303,7 @@ class SwarmRequestHandler(BaseHTTPRequestHandler):
                 skill=skill,
                 parent_task_id=parent_task_id,
                 meta=meta,
+                session_title=session_title,
             )
             self._send_json(HTTPStatus.CREATED, task)
             return

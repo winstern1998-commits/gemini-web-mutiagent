@@ -46,13 +46,18 @@ class PromptBuilder:
         parent_task_id: Optional[str] = None,
         bridge_card: Optional[str] = None,
         swarm_token: Optional[str] = None,
+        session_title: Optional[str] = None,
     ) -> str:
         sections = []
 
-        header_lines = [
+        header_lines = []
+        if session_title:
+            header_lines.append(session_title.strip())
+            header_lines.append("")
+        header_lines.extend([
             f"# Swarm Task Assignment (`{task_id}`)",
             f"- **Role**: `{role}`",
-        ]
+        ])
         if skill:
             header_lines.append(f"- **Skill**: `{skill}`")
         if parent_task_id:

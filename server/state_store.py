@@ -104,6 +104,7 @@ class SwarmStateStore:
                 "skill": event.get("skill") or None,
                 "parent_task_id": event.get("parent_task_id") or None,
                 "spec": event.get("spec", ""),
+                "session_title": event.get("session_title") or None,
                 "prompt": event.get("prompt", ""),
                 "meta": event.get("meta") or {},
                 "state": "PENDING_SPAWN",
@@ -162,6 +163,11 @@ class SwarmStateStore:
                 }
             )
 
+    def next_role_seq(self, role: str) -> int:
+        with self._lock:
+            target = (role or "worker").strip().lower()
+            return sum(1 for t in self._tasks.values() if str(t.get("role", "")).lower() == target) + 1
+
     def dispatch_task(
         self,
         *,
@@ -172,6 +178,7 @@ class SwarmStateStore:
         parent_task_id: Optional[str] = None,
         meta: Optional[Dict[str, Any]] = None,
         task_id: Optional[str] = None,
+        session_title: Optional[str] = None,
     ) -> Dict[str, Any]:
         with self._lock:
             tid = task_id or generate_task_id()
@@ -185,6 +192,7 @@ class SwarmStateStore:
                     "skill": skill,
                     "parent_task_id": parent_task_id,
                     "spec": spec,
+                    "session_title": session_title,
                     "prompt": prompt,
                     "meta": meta or {},
                 }

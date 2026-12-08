@@ -17,6 +17,7 @@ def main() -> None:
     ap.add_argument("--role", required=True, help="Target role (explorer, fixer, oracle, or custom)")
     ap.add_argument("--spec", default=None, help="Task specification text")
     ap.add_argument("--spec-file", default=None, help="Read task specification from file")
+    ap.add_argument("--title", default=None, help="Optional short session title (formatted as <Role>_<N>：<title>)")
     ap.add_argument("--skill", default=None, help="Optional domain skill name (e.g. ascend_op_dev)")
     ap.add_argument("--parent-task-id", default=None, help="Optional parent task ID")
     ap.add_argument("--bridge-card-file", default=None, help="Optional bridge connection card markdown file")
@@ -39,6 +40,8 @@ def main() -> None:
         "role": args.role,
         "spec": spec.strip(),
     }
+    if args.title:
+        payload["title"] = args.title
     if args.skill:
         payload["skill"] = args.skill
     if args.parent_task_id:
