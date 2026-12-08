@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Gemini Web Swarm Runner
 // @namespace    https://github.com/winstern1998-commits/gemini-web-mutiagent
-// @version      0.2.1
+// @version      0.2.2
 // @description  Multi-agent swarm orchestrator runner for Gemini Web Task Mode (polls /swarm/pending_spawns, spawns isolated Task tabs, injects prompts, auto-closes on DONE).
 // @author       winstern1998-commits
 // @match        https://gemini.google.com/*
@@ -180,12 +180,44 @@
     throw new Error('Gemini input box not found within timeout');
   }
 
-  // Verified DOM Anchor 2b: Focus + execCommand('insertText') + dispatch input event
+  function getEditorText(el) {
+    if (!el) return '';
+    if (el.tagName === 'TEXTAREA' || el.tagName === 'INPUT') return el.value || '';
+    return el.innerText || el.textContent || '';
+  }
+
+  function dispatchEditorEvents(inputEl, text) {
+    try {
+      inputEl.dispatchEvent(
+        new InputEvent('beforeinput', {
+          bubbles: true,
+          cancelable: true,
+          inputType: 'insertText',
+          data: text,
+        })
+      );
+    } catch (_) {}
+    try {
+      inputEl.dispatchEvent(
+        new InputEvent('input', {
+          bubbles: true,
+          cancelable: true,
+          inputType: 'insertText',
+          data: text,
+        })
+      );
+    } catch (_) {
+      inputEl.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+    inputEl.dispatchEvent(new Event('change', { bubbles: true }));
+    inputEl.dispatchEvent(new KeyboardEvent('keyup', { bubbles: true, key: ' ' }));
+  }
+
+  // Verified DOM Anchor 2b: Focus + execCommand('insertText') + background-safe DOM fallback
   async function injectPromptText(inputEl, prompt) {
     inputEl.focus();
     await sleep(150);
 
-    // Clear any existing draft content safely
     if (inputEl.tagName === 'TEXTAREA' || inputEl.tagName === 'INPUT') {
       inputEl.value = '';
     } else {
@@ -198,43 +230,68 @@
       } catch (_) {}
     }
 
-    const ok = document.execCommand('insertText', false, prompt);
-    if (!ok) {
-      // Fallback if execCommand returned false
+    let ok = false;
+    try {
+      ok = document.execCommand('insertText', false, prompt);
+    } catch (_) {
+      ok = false;
+    }
+
+    // Background tabs (active:false) often ignore focus()/execCommand('insertText')!
+    // Verify text actually landed; if not, write directly into editor DOM and fire Angular/Quill events.
+    if (!ok || getEditorText(inputEl).trim().length < Math.min(20, prompt.trim().length)) {
+      console.log('[SwarmRunner] execCommand did not populate background editor; using direct DOM fallback');
       if (inputEl.tagName === 'TEXTAREA' || inputEl.tagName === 'INPUT') {
-        inputEl.value = prompt;
+        const setter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value')?.set;
+        if (setter) setter.call(inputEl, prompt);
+        else inputEl.value = prompt;
       } else {
-        inputEl.textContent = prompt;
+        // Quill / rich-textarea expects <p> lines inside contenteditable
+        inputEl.innerHTML = '';
+        const lines = prompt.split('\n');
+        for (const line of lines) {
+          const p = document.createElement('p');
+          if (line.length === 0) {
+            p.appendChild(document.createElement('br'));
+          } else {
+            p.textContent = line;
+          }
+          inputEl.appendChild(p);
+        }
       }
     }
 
-    try {
-      inputEl.dispatchEvent(
-        new InputEvent('input', {
-          bubbles: true,
-          cancelable: true,
-          inputType: 'insertText',
-          data: prompt,
-        })
-      );
-    } catch (_) {
-      inputEl.dispatchEvent(new Event('input', { bubbles: true }));
-    }
-    inputEl.dispatchEvent(new Event('change', { bubbles: true }));
-    await sleep(300);
+    dispatchEditorEvents(inputEl, prompt);
+    await sleep(350);
   }
 
-  // Verified DOM Anchor 3: Poll button[aria-label="Send message"][aria-disabled="false"] and click
-  async function waitAndClickSend(timeoutMs = 20000) {
+  // Verified DOM Anchor 3: Poll button[aria-label="Send message"][aria-disabled="false"] and click (background-safe)
+  async function waitAndClickSend(inputEl, prompt, timeoutMs = 25000) {
     const deadline = Date.now() + timeoutMs;
+    let attempt = 0;
     while (Date.now() < deadline) {
+      attempt += 1;
       const btn = document.querySelector('button[aria-label="Send message"][aria-disabled="false"]');
-      if (btn && isVisible(btn) && !btn.disabled) {
+      if (btn && !btn.disabled) {
         btn.click();
-        console.log('[SwarmRunner] Clicked Send message button');
-        return true;
+        console.log('[SwarmRunner] Clicked Send message button (attempt ' + attempt + ')');
+        await sleep(600);
+        // Confirm submission actually fired (editor cleared or send button disabled again)
+        const remaining = getEditorText(inputEl).trim().length;
+        const stillEnabled = document.querySelector('button[aria-label="Send message"][aria-disabled="false"]');
+        if (remaining === 0 || !stillEnabled) {
+          return true;
+        }
       }
-      await sleep(400);
+      // Every ~3s in background tab, re-nudge Angular change detection if Send is still disabled
+      if (attempt % 7 === 0) {
+        if (getEditorText(inputEl).trim().length === 0) {
+          await injectPromptText(inputEl, prompt);
+        } else {
+          dispatchEditorEvents(inputEl, '');
+        }
+      }
+      await sleep(450);
     }
     throw new Error('Send message button did not become enabled within timeout');
   }
@@ -517,7 +574,7 @@
         await injectPromptText(freshInput, prompt);
 
         setHudDetail('Waiting for Send button...');
-        await waitAndClickSend(20000);
+        await waitAndClickSend(freshInput, prompt, 25000);
 
         workerCtx.injected = true;
         saveWorkerContext(workerCtx);
