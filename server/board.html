@@ -1,0 +1,441 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Gemini Web Swarm Board</title>
+  <style>
+    :root {
+      --bg: #0b1020;
+      --panel: #131a2e;
+      --panel-2: #19223c;
+      --border: #263252;
+      --text: #e5ecff;
+      --muted: #8ea0c9;
+      --accent: #6366f1;
+      --green: #22c55e;
+      --yellow: #f59e0b;
+      --red: #ef4444;
+      --cyan: #06b6d4;
+      --purple: #a855f7;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      font-size: 13px;
+      line-height: 1.5;
+    }
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 12px 20px;
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+      position: sticky;
+      top: 0;
+      z-index: 20;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 15px; }
+    .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--red); display: inline-block; }
+    .dot.ok { background: var(--green); box-shadow: 0 0 8px var(--green); }
+    .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    input, select, textarea, button {
+      background: var(--panel-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 6px 10px;
+      font-size: 12px;
+      font-family: inherit;
+    }
+    button { cursor: pointer; font-weight: 600; }
+    button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+    button.danger { background: rgba(239,68,68,.15); border-color: rgba(239,68,68,.5); color: #fca5a5; }
+    button:hover { filter: brightness(1.1); }
+    a.btn-link {
+      color: #a5b4fc;
+      text-decoration: none;
+      border: 1px solid rgba(99,102,241,.5);
+      padding: 5px 9px;
+      border-radius: 6px;
+      font-size: 12px;
+    }
+    main { max-width: 1440px; margin: 0 auto; padding: 16px 20px; display: grid; gap: 16px; }
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+      gap: 10px;
+    }
+    .kpi {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 14px;
+    }
+    .kpi .label { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .04em; }
+    .kpi .val { font-size: 22px; font-weight: 700; margin-top: 2px; }
+    .layout { display: grid; grid-template-columns: 1.65fr 1fr; gap: 16px; align-items: start; }
+    @media (max-width: 980px) { .layout { grid-template-columns: 1fr; } }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      overflow: hidden;
+    }
+    .card-header {
+      padding: 10px 14px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-weight: 700;
+    }
+    .card-body { padding: 12px 14px; }
+    .dispatch-form { display: grid; grid-template-columns: 140px 160px 180px 1fr auto; gap: 8px; align-items: center; }
+    @media (max-width: 980px) { .dispatch-form { grid-template-columns: 1fr; } }
+    .task-list { display: flex; flex-direction: column; gap: 10px; }
+    .task-item {
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 12px;
+    }
+    .task-item.child { margin-left: 22px; border-left: 3px solid var(--accent); }
+    .task-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+    .badges { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+    .pill {
+      padding: 2px 7px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+    .role-orchestrator { background: rgba(99,102,241,.2); color: #a5b4fc; }
+    .role-explorer { background: rgba(6,182,212,.2); color: #67e8f9; }
+    .role-fixer { background: rgba(245,158,11,.2); color: #fcd34d; }
+    .role-oracle { background: rgba(168,85,247,.2); color: #d8b4fe; }
+    .state-PENDING_SPAWN { background: rgba(245,158,11,.2); color: #fbbf24; }
+    .state-SPAWNING { background: rgba(6,182,212,.2); color: #22d3ee; }
+    .state-RUNNING { background: rgba(59,130,246,.25); color: #60a5fa; }
+    .state-DONE { background: rgba(34,197,94,.2); color: #4ade80; }
+    .state-FAILED { background: rgba(239,68,68,.2); color: #f87171; }
+    .state-CANCELLED { background: rgba(148,163,184,.2); color: #cbd5e1; }
+    .verdict-PASS { background: rgba(34,197,94,.25); color: #86efac; border: 1px solid rgba(34,197,94,.5); }
+    .verdict-FAIL { background: rgba(239,68,68,.25); color: #fca5a5; border: 1px solid rgba(239,68,68,.5); }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; color: var(--muted); }
+    .spec-box, .summary-box {
+      margin-top: 8px;
+      padding: 8px 10px;
+      background: rgba(11,16,32,.65);
+      border: 1px solid rgba(38,50,82,.7);
+      border-radius: 6px;
+      white-space: pre-wrap;
+      word-break: break-word;
+      font-size: 12px;
+    }
+    .summary-box { border-left: 3px solid var(--green); }
+    .steer-row { display: flex; gap: 6px; margin-top: 8px; }
+    .steer-row input { flex: 1; }
+    .steer-list { margin-top: 6px; font-size: 11px; color: #fde68a; }
+    .events-box {
+      max-height: 680px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11px;
+    }
+    .ev-row {
+      padding: 6px 8px;
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      word-break: break-word;
+    }
+    .ev-type { color: #93c5fd; font-weight: 700; }
+    .muted { color: var(--muted); }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <span id="sseDot" class="dot"></span>
+      <span>Gemini Web Swarm Board</span>
+      <span id="sseStatus" class="mono">Disconnected</span>
+    </div>
+    <div class="controls">
+      <input id="tokenInput" type="password" placeholder="Swarm Bearer Token" style="width:230px;">
+      <button class="primary" id="connectBtn">Connect</button>
+      <button id="refreshBtn">Refresh</button>
+      <a class="btn-link" href="/swarm/userscript.user.js" target="_blank">Install Userscript</a>
+    </div>
+  </header>
+
+  <main>
+    <section class="kpi-grid" id="kpiGrid"></section>
+
+    <section class="card">
+      <div class="card-header"><span>Quick Dispatch</span><span class="mono" id="dispatchFeedback"></span></div>
+      <div class="card-body">
+        <div class="dispatch-form">
+          <select id="dRole">
+            <option value="explorer">explorer</option>
+            <option value="fixer">fixer</option>
+            <option value="oracle">oracle</option>
+            <option value="orchestrator">orchestrator</option>
+          </select>
+          <input id="dSkill" placeholder="Skill (e.g. ascend_op_dev)">
+          <input id="dParent" placeholder="Parent task_id (optional)">
+          <input id="dSpec" placeholder="Task specification...">
+          <button class="primary" id="dSubmit">Dispatch Task</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="layout">
+      <div class="card">
+        <div class="card-header">
+          <span>Tasks &amp; Role Tree</span>
+          <span class="mono" id="taskCountLabel">0 tasks</span>
+        </div>
+        <div class="card-body">
+          <div class="task-list" id="taskList"></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <span>Live Event Stream (board.jsonl + SSE)</span>
+          <span class="mono" id="eventCountLabel">0 events</span>
+        </div>
+        <div class="card-body">
+          <div class="events-box" id="eventsBox"></div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const qsToken = new URLSearchParams(location.search).get('token');
+    if (qsToken) localStorage.setItem('swarm_token', qsToken);
+    const tokenInput = document.getElementById('tokenInput');
+    tokenInput.value = localStorage.getItem('swarm_token') || '';
+
+    let es = null;
+    let tasks = [];
+    let events = [];
+    let counts = {};
+
+    function getToken() { return tokenInput.value.trim(); }
+    function esc(s) {
+      return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    }
+
+    async function api(method, path, body) {
+      const headers = {};
+      const tok = getToken();
+      if (tok) headers['Authorization'] = 'Bearer ' + tok;
+      if (body !== undefined) headers['Content-Type'] = 'application/json';
+      const r = await fetch(path, { method, headers, body: body !== undefined ? JSON.stringify(body) : undefined });
+      const data = await r.json().catch(() => ({}));
+      return { status: r.status, data };
+    }
+
+    function renderKpis() {
+      const keys = ['TOTAL', 'PENDING_SPAWN', 'SPAWNING', 'RUNNING', 'DONE', 'FAILED', 'CANCELLED'];
+      document.getElementById('kpiGrid').innerHTML = keys.map(k => `
+        <div class="kpi">
+          <div class="label">${k}</div>
+          <div class="val">${counts[k] ?? 0}</div>
+        </div>
+      `).join('');
+    }
+
+    function buildOrderedTasks(list) {
+      const byId = new Map(list.map(t => [t.task_id, t]));
+      const children = new Map();
+      const roots = [];
+      for (const t of list) {
+        if (t.parent_task_id && byId.has(t.parent_task_id)) {
+          if (!children.has(t.parent_task_id)) children.set(t.parent_task_id, []);
+          children.get(t.parent_task_id).push(t);
+        } else {
+          roots.push(t);
+        }
+      }
+      const out = [];
+      function walk(node, depth) {
+        out.push({ task: node, depth });
+        const kids = children.get(node.task_id) || [];
+        kids.sort((a, b) => (a.created_at || '').localeCompare(b.created_at || ''));
+        for (const k of kids) walk(k, depth + 1);
+      }
+      for (const r of roots) walk(r, 0);
+      return out;
+    }
+
+    function renderTasks() {
+      const container = document.getElementById('taskList');
+      document.getElementById('taskCountLabel').textContent = `${tasks.length} tasks`;
+      if (!tasks.length) {
+        container.innerHTML = '<div class="muted">No tasks yet. Dispatch one above or via CLI.</div>';
+        return;
+      }
+      const ordered = buildOrderedTasks(tasks);
+      container.innerHTML = ordered.map(({ task: t, depth }) => {
+        const roleCls = 'role-' + (t.role || 'worker');
+        const stateCls = 'state-' + (t.state || 'PENDING_SPAWN');
+        const verdictHtml = t.verdict ? `<span class="pill verdict-${esc(t.verdict)}">${esc(t.verdict)}</span>` : '';
+        const skillHtml = t.skill ? `<span class="pill" style="background:#1e293b;color:#cbd5e1;">skill:${esc(t.skill)}</span>` : '';
+        const artifactsHtml = (t.artifacts && t.artifacts.length)
+          ? `<div class="mono" style="margin-top:6px;">Artifacts: ${esc(JSON.stringify(t.artifacts))}</div>`
+          : '';
+        const steerHtml = (t.steer_messages && t.steer_messages.length)
+          ? `<div class="steer-list">Steer: ${t.steer_messages.map(m => `[${esc(m.ts)}] ${esc(m.author)}: ${esc(m.message)}`).join(' | ')}</div>`
+          : '';
+        const active = !['DONE', 'FAILED', 'CANCELLED'].includes(t.state);
+        return `
+          <div class="task-item ${depth > 0 ? 'child' : ''}" data-id="${esc(t.task_id)}">
+            <div class="task-top">
+              <div class="badges">
+                <span class="pill ${roleCls}">${esc(t.role)}</span>
+                <span class="pill ${stateCls}">${esc(t.state)}</span>
+                ${verdictHtml}
+                ${skillHtml}
+                <span class="mono">${esc(t.task_id)}</span>
+              </div>
+              <div class="badges">
+                <span class="mono">${esc(t.created_at || '')}</span>
+                ${active ? `<button class="danger" onclick="cancelTask('${esc(t.task_id)}')">Cancel</button>` : ''}
+              </div>
+            </div>
+            <div class="spec-box"><strong>Spec:</strong> ${esc(t.spec)}</div>
+            ${t.summary ? `<div class="summary-box"><strong>Summary:</strong>\n${esc(t.summary)}</div>` : ''}
+            ${artifactsHtml}
+            ${steerHtml}
+            <div class="steer-row">
+              <input id="steer_${esc(t.task_id)}" placeholder="Send human_steer instruction for ${esc(t.task_id)}...">
+              <button onclick="sendSteer('${esc(t.task_id)}')">Steer</button>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function renderEvents() {
+      const box = document.getElementById('eventsBox');
+      document.getElementById('eventCountLabel').textContent = `${events.length} events`;
+      box.innerHTML = [...events].reverse().map(ev => `
+        <div class="ev-row">
+          <span class="muted">${esc(ev.ts || '')}</span>
+          <span class="ev-type">${esc(ev.event || 'event')}</span>
+          <span>${esc(ev.task_id || '')}</span>
+          <div class="muted">${esc(JSON.stringify(ev))}</div>
+        </div>
+      `).join('');
+    }
+
+    async function refreshAll() {
+      const [tRes, eRes] = await Promise.all([
+        api('GET', '/swarm/tasks?limit=100'),
+        api('GET', '/swarm/board.jsonl?limit=100'),
+      ]);
+      if (tRes.status === 200) {
+        tasks = tRes.data.tasks || [];
+        counts = tRes.data.task_counts || {};
+        renderKpis();
+        renderTasks();
+      } else {
+        document.getElementById('sseStatus').textContent = `Auth error (${tRes.status})`;
+      }
+      if (eRes.status === 200) {
+        events = eRes.data.events || [];
+        renderEvents();
+      }
+    }
+
+    function connectSse() {
+      if (es) { es.close(); es = null; }
+      const tok = getToken();
+      localStorage.setItem('swarm_token', tok);
+      if (!tok) {
+        document.getElementById('sseStatus').textContent = 'Enter token to connect';
+        return;
+      }
+      refreshAll();
+      es = new EventSource('/swarm/events?token=' + encodeURIComponent(tok));
+      es.onopen = () => {
+        document.getElementById('sseDot').classList.add('ok');
+        document.getElementById('sseStatus').textContent = 'SSE Connected';
+      };
+      es.onerror = () => {
+        document.getElementById('sseDot').classList.remove('ok');
+        document.getElementById('sseStatus').textContent = 'SSE Reconnecting...';
+      };
+      const onEv = (e) => {
+        try {
+          const ev = JSON.parse(e.data);
+          if (ev.event !== 'connected') {
+            events.push(ev);
+            if (events.length > 200) events.shift();
+            renderEvents();
+            refreshAll();
+          }
+        } catch (_) {}
+      };
+      for (const name of ['connected', 'task_dispatched', 'task_claimed', 'task_running', 'task_completed', 'task_cancelled', 'human_steer']) {
+        es.addEventListener(name, onEv);
+      }
+    }
+
+    window.sendSteer = async (taskId) => {
+      const inp = document.getElementById('steer_' + taskId);
+      const msg = inp ? inp.value.trim() : '';
+      if (!msg) return;
+      const r = await api('POST', '/swarm/human_steer', { task_id: taskId, message: msg });
+      if (r.status === 200) {
+        inp.value = '';
+        refreshAll();
+      } else {
+        alert('Steer failed: ' + JSON.stringify(r.data));
+      }
+    };
+
+    window.cancelTask = async (taskId) => {
+      const r = await api('POST', `/swarm/task/${encodeURIComponent(taskId)}/cancel`, { reason: 'Cancelled from /board' });
+      if (r.status === 200) refreshAll();
+    };
+
+    document.getElementById('connectBtn').addEventListener('click', connectSse);
+    document.getElementById('refreshBtn').addEventListener('click', refreshAll);
+    document.getElementById('dSubmit').addEventListener('click', async () => {
+      const role = document.getElementById('dRole').value;
+      const skill = document.getElementById('dSkill').value.trim();
+      const parent_task_id = document.getElementById('dParent').value.trim();
+      const spec = document.getElementById('dSpec').value.trim();
+      const fb = document.getElementById('dispatchFeedback');
+      if (!spec) { fb.textContent = 'Spec is required'; return; }
+      const payload = { role, spec };
+      if (skill) payload.skill = skill;
+      if (parent_task_id) payload.parent_task_id = parent_task_id;
+      const r = await api('POST', '/swarm/dispatch', payload);
+      if (r.status === 201) {
+        fb.textContent = `Dispatched ${r.data.task_id}`;
+        document.getElementById('dSpec').value = '';
+        refreshAll();
+      } else {
+        fb.textContent = `Error ${r.status}: ${r.data.error || ''}`;
+      }
+    });
+
+    if (getToken()) connectSse();
+  </script>
+</body>
+</html>

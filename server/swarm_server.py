@@ -24,7 +24,7 @@ if __package__ in (None, ""):
 from server.prompt_builder import PromptBuilder
 from server.state_store import SwarmStateStore
 
-VERSION = "0.1.0"
+VERSION = "0.2.0"
 
 
 def load_or_create_token(data_dir: Path, explicit_token: Optional[str]) -> Tuple[str, Path]:
@@ -161,22 +161,29 @@ class SwarmRequestHandler(BaseHTTPRequestHandler):
             )
             return
 
-        # Phase 1 placeholder /board page (full SSE UI arrives in Phase 4)
+        # Phase 4 real-time SSE dashboard (/board)
         if path == "/board":
-            counts = store.state_counts()
-            counts_html = html.escape(json.dumps(counts, ensure_ascii=False))
-            self._send_html(
-                HTTPStatus.OK,
-                f"""<!doctype html>
-<html lang="zh-CN">
-<head><meta charset="utf-8"><title>Gemini Swarm Board (Phase 1)</title></head>
-<body style="font-family:system-ui,sans-serif;max-width:720px;margin:40px auto;padding:0 16px;">
-  <h1>gemini-web-mutiagent /board</h1>
-  <p>Phase 1 state machine API is online (version {VERSION}). Full SSE real-time dashboard will be delivered in Phase 4.</p>
-  <pre>{counts_html}</pre>
-</body>
-</html>""",
-            )
+            board_html = Path(__file__).resolve().parent / "board.html"
+            if board_html.is_file():
+                self._send_html(HTTPStatus.OK, board_html.read_text(encoding="utf-8"))
+            else:
+                self._send_html(HTTPStatus.OK, f"<h1>gemini-web-mutiagent /board v{VERSION}</h1>")
+            return
+
+        # Direct 1-click Tampermonkey userscript download
+        if path == "/swarm/userscript.user.js":
+            us_path = Path(__file__).resolve().parent.parent / "userscript" / "gemini-swarm-runner.user.js"
+            if not us_path.is_file():
+                self._send_json(HTTPStatus.NOT_FOUND, {"error": "userscript_not_found"})
+                return
+            body = us_path.read_bytes()
+            self.send_response(HTTPStatus.OK)
+            self._send_cors_headers()
+            self.send_header("Content-Type", "text/javascript; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(body)
             return
 
         if not self._require_auth(query):
