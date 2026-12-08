@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Gemini Web Swarm Runner
 // @namespace    https://github.com/winstern1998-commits/gemini-web-mutiagent
-// @version      0.2.0
+// @version      0.2.1
 // @description  Multi-agent swarm orchestrator runner for Gemini Web Task Mode (polls /swarm/pending_spawns, spawns isolated Task tabs, injects prompts, auto-closes on DONE).
 // @author       winstern1998-commits
 // @match        https://gemini.google.com/*
@@ -10,6 +10,7 @@
 // @grant        GM_getValue
 // @grant        GM_setValue
 // @grant        GM_registerMenuCommand
+// @grant        window.close
 // @connect      bridge.winstern.uk
 // @connect      localhost
 // @connect      127.0.0.1
@@ -379,7 +380,37 @@
     return false;
   }
 
+  const spawnedTabs = new Map();
+
+  async function reapFinishedTabs() {
+    const cfg = loadConfig();
+    if (!cfg.autoCloseOnDone || !cfg.token || spawnedTabs.size === 0) return;
+    for (const [taskId, handle] of Array.from(spawnedTabs.entries())) {
+      if (!handle || handle.closed) {
+        spawnedTabs.delete(taskId);
+        continue;
+      }
+      try {
+        const resp = await apiRequest('GET', `/swarm/task/${encodeURIComponent(taskId)}`);
+        if (resp.status === 200 && resp.json) {
+          const st = resp.json.state;
+          if (st === 'DONE' || st === 'FAILED' || st === 'CANCELLED') {
+            console.log('[SwarmRunner] Master closing finished worker tab:', taskId, st);
+            try {
+              handle.close();
+            } catch (e) {
+              console.warn('[SwarmRunner] handle.close() error:', e);
+            }
+            spawnedTabs.delete(taskId);
+            setHudDetail(`Closed finished tab: ${taskId} (${st})`, '#34d399');
+          }
+        }
+      } catch (_) {}
+    }
+  }
+
   async function masterPollOnce() {
+    await reapFinishedTabs();
     const cfg = loadConfig();
     if (!cfg.masterEnabled) {
       setHudDetail('Master polling paused');
@@ -418,11 +449,15 @@
           t.task_id
         )}&role=${encodeURIComponent(t.role || 'worker')}`;
         console.log('[SwarmRunner] Spawning tab:', targetUrl, 'active=', cfg.openActive);
-        GM_openInTab(targetUrl, {
+        const handle = GM_openInTab(targetUrl, {
           active: Boolean(cfg.openActive),
           insert: true,
           setParent: true,
         });
+        if (handle) {
+          spawnedTabs.set(t.task_id, handle);
+          handle.onclose = () => spawnedTabs.delete(t.task_id);
+        }
         setHudDetail(`Spawned ${t.role}: ${t.task_id} (active:${cfg.openActive})`, '#34d399');
       }
     } catch (err) {
