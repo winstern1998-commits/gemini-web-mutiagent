@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Gemini Web Swarm Runner
 // @namespace    https://github.com/winstern1998-commits/gemini-web-mutiagent
-// @version      0.2.2
+// @version      0.2.3
 // @description  Multi-agent swarm orchestrator runner for Gemini Web Task Mode (polls /swarm/pending_spawns, spawns isolated Task tabs, injects prompts, auto-closes on DONE).
 // @author       winstern1998-commits
 // @match        https://gemini.google.com/*
@@ -265,25 +265,27 @@
     await sleep(350);
   }
 
-  // Verified DOM Anchor 3: Poll button[aria-label="Send message"][aria-disabled="false"] and click (background-safe)
-  async function waitAndClickSend(inputEl, prompt, timeoutMs = 25000) {
+  // Verified DOM Anchor 3: Strictly single-shot Send click (never double-injects in background tabs)
+  async function waitAndClickSend(inputEl, prompt, workerCtx, timeoutMs = 25000) {
     const deadline = Date.now() + timeoutMs;
     let attempt = 0;
     while (Date.now() < deadline) {
       attempt += 1;
       const btn = document.querySelector('button[aria-label="Send message"][aria-disabled="false"]');
       if (btn && !btn.disabled) {
+        // Persist injected=true BEFORE clicking so tab discard/reload can never re-send
+        workerCtx.injected = true;
+        saveWorkerContext(workerCtx);
         btn.click();
-        console.log('[SwarmRunner] Clicked Send message button (attempt ' + attempt + ')');
-        await sleep(600);
-        // Confirm submission actually fired (editor cleared or send button disabled again)
-        const remaining = getEditorText(inputEl).trim().length;
-        const stillEnabled = document.querySelector('button[aria-label="Send message"][aria-disabled="false"]');
-        if (remaining === 0 || !stillEnabled) {
-          return true;
+        console.log('[SwarmRunner] Clicked Send message button once (attempt ' + attempt + ')');
+        // Wait up to 3s for Gemini to accept the submission, without ever clicking a 2nd time
+        for (let i = 0; i < 6; i++) {
+          await sleep(500);
+          if (getEditorText(inputEl).trim().length === 0) break;
         }
+        return true;
       }
-      // Every ~3s in background tab, re-nudge Angular change detection if Send is still disabled
+      // Only nudge Angular BEFORE Send has been clicked
       if (attempt % 7 === 0) {
         if (getEditorText(inputEl).trim().length === 0) {
           await injectPromptText(inputEl, prompt);
@@ -561,6 +563,13 @@
           attemptCloseTab();
           return;
         }
+        const isExistingChatUrl = /^\/app\/[A-Za-z0-9_-]{6,}/.test(window.location.pathname);
+        const alreadyInDom = (document.body && document.body.innerText || '').includes(workerCtx.taskId);
+        if (currentState === 'RUNNING' || isExistingChatUrl || alreadyInDom) {
+          workerCtx.injected = true;
+          saveWorkerContext(workerCtx);
+          setHudDetail('Already sent — watching for DONE...', '#34d399');
+        } else {
 
         setHudDetail('Waiting for Gemini editor...');
         const inputEl = await waitForInputBox(45000);
@@ -573,17 +582,15 @@
         setHudDetail(`Injecting prompt (${prompt.length} chars)...`);
         await injectPromptText(freshInput, prompt);
 
-        setHudDetail('Waiting for Send button...');
-        await waitAndClickSend(freshInput, prompt, 25000);
+          setHudDetail('Waiting for Send button...');
+          await waitAndClickSend(freshInput, prompt, workerCtx, 25000);
 
-        workerCtx.injected = true;
-        saveWorkerContext(workerCtx);
-
-        await apiRequest('POST', `/swarm/task/${encodeURIComponent(workerCtx.taskId)}/running`, {
-          runner_id: TAB_ID,
-          tab_url: window.location.href,
-        });
-        setHudDetail('RUNNING — watching for DONE...', '#34d399');
+          await apiRequest('POST', `/swarm/task/${encodeURIComponent(workerCtx.taskId)}/running`, {
+            runner_id: TAB_ID,
+            tab_url: window.location.href,
+          });
+          setHudDetail('RUNNING — watching for DONE...', '#34d399');
+        }
       } catch (err) {
         console.error('[SwarmRunner] Worker bootstrap failed:', err);
         setHudDetail('Bootstrap error: ' + (err && err.message ? err.message : String(err)), '#f87171');
