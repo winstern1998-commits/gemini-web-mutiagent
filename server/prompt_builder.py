@@ -90,6 +90,7 @@ class PromptBuilder:
         sections.append(f"## Task Specification\n\n{spec.strip()}")
 
         complete_url = f"{self.public_url}/swarm/complete"
+        heartbeat_url = f"{self.public_url}/swarm/task/{task_id}/heartbeat"
         token_hint = swarm_token or "<SWARM_TOKEN>"
         verdict_line = (
             '- For `oracle` role, you MUST include `"verdict": "PASS"` or `"verdict": "FAIL"`.\n'
@@ -113,7 +114,11 @@ class PromptBuilder:
             "```\n"
             f"{verdict_line}"
             "- Keep `summary` strictly within 10 lines.\n"
-            "- Do NOT exit without submitting the completion payload."
+            "- Do NOT exit without submitting the completion payload.\n\n"
+            "### Progress Heartbeat (Recommended for tasks > 3 min)\n"
+            f"At major milestones (e.g. build started, running test suite, debugging error), report a brief heartbeat via `POST {heartbeat_url}` "
+            f'(same Bearer token) with `{{"note": "<short progress>", "source": "agent"}}` or `python3 cli/swarm_heartbeat.py --task-id {task_id} --note "..."` '
+            "so the Orchestrator knows you are actively working."
         )
         sections.append(protocol)
 

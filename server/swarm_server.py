@@ -24,7 +24,7 @@ if __package__ in (None, ""):
 from server.prompt_builder import PromptBuilder
 from server.state_store import SwarmStateStore
 
-VERSION = "0.2.2"
+VERSION = "0.3.0"
 
 
 def load_or_create_token(data_dir: Path, explicit_token: Optional[str]) -> Tuple[str, Path]:
@@ -324,6 +324,14 @@ class SwarmRequestHandler(BaseHTTPRequestHandler):
             self._handle_complete(task_id, body)
             return
 
+        if path == "/swarm/heartbeat":
+            task_id = str(body.get("task_id", "")).strip()
+            if not task_id:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": "task_id is required"})
+                return
+            self._handle_heartbeat(task_id, body)
+            return
+
         if path == "/swarm/human_steer":
             task_id = str(body.get("task_id", "")).strip()
             message = str(body.get("message", "")).strip()
@@ -372,6 +380,10 @@ class SwarmRequestHandler(BaseHTTPRequestHandler):
                 self._send_json(HTTPStatus.OK, task or {})
                 return
 
+            if action == "heartbeat":
+                self._handle_heartbeat(task_id, body)
+                return
+
             if action == "complete":
                 self._handle_complete(task_id, body)
                 return
@@ -399,6 +411,34 @@ class SwarmRequestHandler(BaseHTTPRequestHandler):
                 return
 
         self._send_json(HTTPStatus.NOT_FOUND, {"error": "not_found", "path": path})
+
+    def _handle_heartbeat(self, task_id: str, body: Dict[str, Any]) -> None:
+        store: SwarmStateStore = self.server.store  # type: ignore[attr-defined]
+        note = str(body.get("note", "")).strip()
+        source = str(body.get("source", "agent")).strip() or "agent"
+        runner_id = body.get("runner_id")
+        is_generating = body.get("is_generating")
+        dom_chars = body.get("dom_chars")
+        if dom_chars is not None:
+            try:
+                dom_chars = int(dom_chars)
+            except (TypeError, ValueError):
+                dom_chars = None
+        task, err = store.record_heartbeat(
+            task_id,
+            note=note,
+            source=source,
+            runner_id=str(runner_id) if runner_id else None,
+            is_generating=bool(is_generating) if is_generating is not None else None,
+            dom_chars=dom_chars,
+        )
+        if err == "not_found":
+            self._send_json(HTTPStatus.NOT_FOUND, {"error": "task_not_found", "task_id": task_id})
+            return
+        if err:
+            self._send_json(HTTPStatus.CONFLICT, {"error": err, "task": task})
+            return
+        self._send_json(HTTPStatus.OK, task or {})
 
     def _handle_complete(self, task_id: str, body: Dict[str, Any]) -> None:
         store: SwarmStateStore = self.server.store  # type: ignore[attr-defined]

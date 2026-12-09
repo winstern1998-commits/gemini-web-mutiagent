@@ -25,6 +25,15 @@ def utc_now_iso() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+def _parse_iso(ts: Optional[str]) -> Optional[datetime]:
+    if not ts:
+        return None
+    try:
+        return datetime.strptime(ts, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+    except ValueError:
+        return None
+
+
 def generate_task_id() -> str:
     ts = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
     return f"t_{ts}_{secrets.token_hex(3)}"
@@ -120,6 +129,12 @@ class SwarmStateStore:
                 "spawned_at": None,
                 "running_at": None,
                 "completed_at": None,
+                "last_heartbeat_at": None,
+                "last_heartbeat_note": None,
+                "last_heartbeat_source": None,
+                "heartbeat_count": 0,
+                "is_generating": None,
+                "dom_chars": None,
             }
             return
 
@@ -162,6 +177,20 @@ class SwarmStateStore:
                     "message": event.get("message", ""),
                 }
             )
+        elif etype == "task_heartbeat":
+            task["last_heartbeat_at"] = ts
+            if event.get("note") is not None:
+                task["last_heartbeat_note"] = str(event.get("note"))[:200]
+            if event.get("source"):
+                task["last_heartbeat_source"] = str(event.get("source"))
+            task["heartbeat_count"] = int(task.get("heartbeat_count") or 0) + 1
+            if event.get("is_generating") is not None:
+                task["is_generating"] = bool(event.get("is_generating"))
+            if event.get("dom_chars") is not None:
+                try:
+                    task["dom_chars"] = int(event.get("dom_chars"))
+                except (TypeError, ValueError):
+                    pass
 
     def next_role_seq(self, role: str) -> int:
         with self._lock:
@@ -295,6 +324,43 @@ class SwarmStateStore:
             )
             return self._public_task_view(self._tasks[task_id], include_prompt=False), None
 
+    def record_heartbeat(
+        self,
+        task_id: str,
+        *,
+        note: str = "",
+        source: str = "agent",
+        runner_id: Optional[str] = None,
+        is_generating: Optional[bool] = None,
+        dom_chars: Optional[int] = None,
+    ) -> Tuple[Optional[Dict[str, Any]], Optional[str]]:
+        with self._lock:
+            task = self._tasks.get(task_id)
+            if not task:
+                return None, "not_found"
+            if task["state"] in {"DONE", "FAILED", "CANCELLED"}:
+                return self._public_task_view(task, include_prompt=False), f"already_terminal:{task['state']}"
+            ev: Dict[str, Any] = {
+                "event": "task_heartbeat",
+                "task_id": task_id,
+                "source": (source or "agent").strip() or "agent",
+                "note": (note or "").strip()[:200],
+                "ts": utc_now_iso(),
+            }
+            if runner_id:
+                ev["runner_id"] = runner_id
+            if is_generating is not None:
+                ev["is_generating"] = bool(is_generating)
+            if dom_chars is not None:
+                ev["dom_chars"] = int(dom_chars)
+            # Persist explicit agent milestones to board.jsonl; keep high-freq tab pings in-memory + SSE
+            if ev["source"] == "tab":
+                self._apply_event_unlocked(ev)
+                self._broadcast_unlocked(ev)
+            else:
+                self._append_event_unlocked(ev)
+            return self._public_task_view(self._tasks[task_id], include_prompt=False), None
+
     def add_steer(
         self, task_id: str, *, message: str, author: str = "human"
     ) -> Tuple[Optional[Dict[str, Any]], Optional[str]]:
@@ -382,6 +448,12 @@ class SwarmStateStore:
     def _public_task_view(task: Dict[str, Any], *, include_prompt: bool) -> Dict[str, Any]:
         view = {k: v for k, v in task.items() if k != "prompt"}
         view["prompt_len"] = len(task.get("prompt", ""))
+        now_dt = datetime.now(timezone.utc)
+        start_dt = _parse_iso(task.get("running_at")) or _parse_iso(task.get("created_at"))
+        end_dt = _parse_iso(task.get("completed_at")) or now_dt
+        view["elapsed_sec"] = max(0, int((end_dt - start_dt).total_seconds())) if start_dt else None
+        hb_dt = _parse_iso(task.get("last_heartbeat_at"))
+        view["heartbeat_age_sec"] = max(0, int((now_dt - hb_dt).total_seconds())) if hb_dt else None
         if include_prompt:
             view["prompt"] = task.get("prompt", "")
         return view

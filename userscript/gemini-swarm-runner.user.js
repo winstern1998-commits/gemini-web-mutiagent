@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Gemini Web Swarm Runner
 // @namespace    https://github.com/winstern1998-commits/gemini-web-mutiagent
-// @version      0.3.1
+// @version      0.3.2
 // @description  Multi-agent swarm orchestrator runner for Gemini Web Task Mode (polls /swarm/pending_spawns, spawns isolated Task tabs, injects prompts, auto-closes on DONE).
 // @author       winstern1998-commits
 // @match        https://gemini.google.com/*
@@ -627,9 +627,45 @@
       setHudDetail('RUNNING (resumed watcher) — waiting for DONE...', '#34d399');
     }
 
+    // Helper: inspect Gemini worker DOM and send lightweight liveness heartbeat every ~30s
+    let lastDomChars = 0;
+    let tickCount = 0;
+    async function sendTabHeartbeat() {
+      try {
+        const stopBtn = document.querySelector(
+          'button[aria-label*="Stop"], button[aria-label*="停止"], mat-progress-spinner, .thinking-indicator'
+        );
+        const isGenerating = Boolean(stopBtn && isVisible(stopBtn));
+        const mainEl = document.querySelector('main') || document.querySelector('chat-window');
+        const mainText = mainEl ? (mainEl.innerText || '') : '';
+        const domChars = mainText.length;
+        const grew = domChars > lastDomChars;
+        lastDomChars = domChars;
+        const hasErr = mainText.includes('出了点问题') || mainText.includes('Something went wrong');
+        const statusTag = hasErr
+          ? 'ui_error_detected'
+          : isGenerating
+            ? 'generating'
+            : grew
+              ? 'output_growing'
+              : 'idle_or_waiting_tool';
+        await apiRequest('POST', `/swarm/task/${encodeURIComponent(workerCtx.taskId)}/heartbeat`, {
+          source: 'tab',
+          runner_id: TAB_ID,
+          is_generating: isGenerating,
+          dom_chars: domChars,
+          note: `${statusTag} (dom_chars=${domChars})`,
+        });
+      } catch (_) {}
+    }
+
+    // Send an immediate initial heartbeat once watching starts
+    sendTabHeartbeat();
+
     // Watch for DONE / FAILED / CANCELLED to harvest and close tab
     const watchTimer = setInterval(async () => {
       try {
+        tickCount += 1;
         const resp = await apiRequest('GET', `/swarm/task/${encodeURIComponent(workerCtx.taskId)}`);
         if (resp.status !== 200 || !resp.json) return;
         const state = resp.json.state;
@@ -640,6 +676,10 @@
           if (loadConfig().autoCloseOnDone) {
             attemptCloseTab();
           }
+          return;
+        }
+        if (tickCount % 6 === 0) {
+          await sendTabHeartbeat();
         }
       } catch (_) {}
     }, 5000);

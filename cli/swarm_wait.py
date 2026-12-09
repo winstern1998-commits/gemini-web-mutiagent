@@ -55,17 +55,40 @@ def main() -> None:
                 return
 
         if time.monotonic() >= deadline:
+            hb_age = last_task.get("heartbeat_age_sec") if last_task else None
+            hb_note = last_task.get("last_heartbeat_note") if last_task else None
+            hb_src = last_task.get("last_heartbeat_source") if last_task else None
+            hb_cnt = last_task.get("heartbeat_count") if last_task else 0
+            elapsed = last_task.get("elapsed_sec") if last_task else None
+            is_gen = last_task.get("is_generating") if last_task else None
             out = {
                 "status": "STILL_RUNNING",
                 "task_id": args.task_id,
                 "current_state": last_task.get("state") if last_task else "UNKNOWN",
                 "waited_sec": args.timeout,
+                "elapsed_sec": elapsed,
+                "heartbeat_age_sec": hb_age,
+                "heartbeat_count": hb_cnt,
+                "last_heartbeat_source": hb_src,
+                "last_heartbeat_note": hb_note,
+                "is_generating": is_gen,
             }
             if args.json:
                 print(json.dumps(out, ensure_ascii=False, indent=2))
             else:
-                print(f"STILL_RUNNING task_id={args.task_id} current_state={out['current_state']} waited={args.timeout}s")
-                print("Run swarm_wait.py again to continue waiting.")
+                hb_desc = (
+                    f"{hb_age}s_ago (source={hb_src}, count={hb_cnt}, note={hb_note!r})"
+                    if hb_age is not None
+                    else "none"
+                )
+                print(
+                    f"STILL_RUNNING task_id={args.task_id} current_state={out['current_state']} "
+                    f"waited={args.timeout}s elapsed={elapsed}s last_heartbeat={hb_desc}"
+                )
+                if hb_age is not None and hb_age <= 180:
+                    print("Heartbeat is FRESH — sub-agent is actively working; run swarm_wait.py again and do NOT cancel.")
+                else:
+                    print("Run swarm_wait.py again to continue waiting (verify target machine activity before cancelling).")
             sys.exit(2 if args.strict_exit else 0)
 
         time.sleep(max(0.5, args.interval))

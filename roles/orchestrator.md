@@ -41,7 +41,8 @@ Choose the lightest verification tier that protects quality without wasting tabs
   (or `--spec-file /tmp/spec.md` for multi-line specs to avoid shell quoting issues; the VPS automatically injects the default bridge card).
 - Wait using segmented blocking (90–120s per call to avoid sandbox command timeouts):
   `python3 cli/swarm_wait.py --task-id <id> --timeout 100`
-  If output shows `STILL_RUNNING`, run another `swarm_wait.py` segment rather than assuming failure.
+  If output shows `STILL_RUNNING`, inspect `last_heartbeat` / `heartbeat_age_sec` and run another `swarm_wait.py` segment rather than assuming failure.
+- **Anti-False-Cancel Rule**: NEVER cancel a `RUNNING` sub-agent merely because it has been running for 10–20 minutes (heavy builds / NPU tests take time). If `heartbeat_age_sec <= 180`, it is actively alive — keep waiting. Only consider cancelling if heartbeat is missing/stale (`> 300s`) **AND** you verified via bridge that no recent file edits (`mtime`) or build/test processes are active on the target machine.
 - Inspect status, event history, or cancel stuck tasks via:
   `python3 cli/swarm_status.py [--task-id <id>] [--events] [--cancel <id>]`
 - Reference file paths and line numbers (`path/to/file.py:42`) instead of pasting large files into specs.

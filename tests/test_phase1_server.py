@@ -106,6 +106,30 @@ class TestPhase1SwarmServer(unittest.TestCase):
         self.assertEqual(st, 200)
         self.assertEqual(running["state"], "RUNNING")
 
+        # 6b. Sub-agent & tab heartbeat
+        code, hb_tab = self._req(
+            "POST",
+            f"/swarm/task/{tid}/heartbeat",
+            {"source": "tab", "note": "generating (dom_chars=1200)", "is_generating": True, "dom_chars": 1200},
+            auth=True,
+        )
+        self.assertEqual(code, 200)
+        self.assertEqual(hb_tab["heartbeat_count"], 1)
+        self.assertEqual(hb_tab["last_heartbeat_source"], "tab")
+        self.assertTrue(hb_tab["is_generating"])
+        self.assertIsNotNone(hb_tab["heartbeat_age_sec"])
+
+        code, hb_agent = self._req(
+            "POST",
+            "/swarm/heartbeat",
+            {"task_id": tid, "source": "agent", "note": "compiling op_kernel"},
+            auth=True,
+        )
+        self.assertEqual(code, 200)
+        self.assertEqual(hb_agent["heartbeat_count"], 2)
+        self.assertEqual(hb_agent["last_heartbeat_source"], "agent")
+        self.assertEqual(hb_agent["last_heartbeat_note"], "compiling op_kernel")
+
         # 7. Human steer
         st, steered = self._req("POST", "/swarm/human_steer", {"task_id": tid, "message": "Check edge case"})
         self.assertEqual(st, 200)
