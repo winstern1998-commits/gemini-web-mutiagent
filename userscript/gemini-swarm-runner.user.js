@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Gemini Web Swarm Runner
 // @namespace    https://github.com/winstern1998-commits/gemini-web-mutiagent
-// @version      0.3.0
+// @version      0.3.1
 // @description  Multi-agent swarm orchestrator runner for Gemini Web Task Mode (polls /swarm/pending_spawns, spawns isolated Task tabs, injects prompts, auto-closes on DONE).
 // @author       winstern1998-commits
 // @match        https://gemini.google.com/*
@@ -588,7 +588,10 @@
           return;
         }
         const isExistingChatUrl = /^\/app\/[A-Za-z0-9_-]{6,}/.test(window.location.pathname);
-        const alreadyInDom = (document.body && document.body.innerText || '').includes(workerCtx.taskId);
+        // Strictly check Gemini conversation messages, NEVER document.body (which contains our own #gemini-swarm-hud!)
+        const alreadyInDom = Array.from(
+          document.querySelectorAll('user-query, .user-query, [data-message-author-role="user"], message-content')
+        ).some((el) => !el.closest('#gemini-swarm-hud') && (el.innerText || '').includes(workerCtx.taskId));
         if (currentState === 'RUNNING' || isExistingChatUrl || alreadyInDom) {
           workerCtx.injected = true;
           saveWorkerContext(workerCtx);
