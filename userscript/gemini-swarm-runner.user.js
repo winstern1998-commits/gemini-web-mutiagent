@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Gemini Web Swarm Runner
 // @namespace    https://github.com/winstern1998-commits/gemini-web-mutiagent
-// @version      0.3.2
+// @version      0.3.3
 // @description  Multi-agent swarm orchestrator runner for Gemini Web Task Mode (polls /swarm/pending_spawns, spawns isolated Task tabs, injects prompts, auto-closes on DONE).
 // @author       winstern1998-commits
 // @match        https://gemini.google.com/*
@@ -633,15 +633,27 @@
     async function sendTabHeartbeat() {
       try {
         const stopBtn = document.querySelector(
-          'button[aria-label*="Stop"], button[aria-label*="停止"], mat-progress-spinner, .thinking-indicator'
+          'button[aria-label*="Stop"], button[aria-label*="停止"], mat-progress-spinner, mat-progress-bar, .thinking-indicator, [aria-busy="true"]'
         );
-        const isGenerating = Boolean(stopBtn && isVisible(stopBtn));
-        const mainEl = document.querySelector('main') || document.querySelector('chat-window');
-        const mainText = mainEl ? (mainEl.innerText || '') : '';
-        const domChars = mainText.length;
+        const isGenerating = Boolean(stopBtn && (document.hidden || isVisible(stopBtn)));
+
+        // Use textContent (works reliably even in background tabs without layout/reflow)
+        const hudEl = document.getElementById('gemini-swarm-hud');
+        const hudLen = hudEl ? (hudEl.textContent || '').length : 0;
+        const msgNodes = document.querySelectorAll('user-query, model-response, message-content');
+        let sampledText = '';
+        if (msgNodes.length > 0) {
+          for (const node of msgNodes) {
+            if (node.closest('#gemini-swarm-hud')) continue;
+            sampledText += node.textContent || '';
+          }
+        } else {
+          sampledText = (document.body && document.body.textContent) || '';
+        }
+        const domChars = Math.max(0, sampledText.length - (msgNodes.length > 0 ? 0 : hudLen));
         const grew = domChars > lastDomChars;
         lastDomChars = domChars;
-        const hasErr = mainText.includes('出了点问题') || mainText.includes('Something went wrong');
+        const hasErr = sampledText.includes('出了点问题') || sampledText.includes('Something went wrong');
         const statusTag = hasErr
           ? 'ui_error_detected'
           : isGenerating
@@ -654,7 +666,7 @@
           runner_id: TAB_ID,
           is_generating: isGenerating,
           dom_chars: domChars,
-          note: `${statusTag} (dom_chars=${domChars})`,
+          note: `${statusTag} (dom_chars=${domChars}, nodes=${msgNodes.length})`,
         });
       } catch (_) {}
     }
