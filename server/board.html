@@ -67,6 +67,27 @@
       font-size: 12px;
     }
     main { max-width: 1440px; margin: 0 auto; padding: 16px 20px; display: grid; gap: 16px; }
+    .auth-banner {
+      background: rgba(245,158,11,.12);
+      border: 1px solid rgba(245,158,11,.45);
+      color: #fde68a;
+      border-radius: 10px;
+      padding: 10px 14px;
+      font-size: 12px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .auth-banner.hidden { display: none; }
+    .auth-banner code {
+      background: rgba(11,16,32,.6);
+      padding: 1px 5px;
+      border-radius: 4px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      color: #fff;
+    }
     .kpi-grid {
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
@@ -92,10 +113,13 @@
       padding: 10px 14px;
       border-bottom: 1px solid var(--border);
       display: flex;
+      flex-wrap: wrap;
       justify-content: space-between;
       align-items: center;
+      gap: 8px;
       font-weight: 700;
     }
+    .filter-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
     .card-body { padding: 12px 14px; }
     .dispatch-form { display: grid; grid-template-columns: 140px 160px 180px 1fr auto; gap: 8px; align-items: center; }
     @media (max-width: 980px) { .dispatch-form { grid-template-columns: 1fr; } }
@@ -128,8 +152,9 @@
     .state-CANCELLED { background: rgba(148,163,184,.2); color: #cbd5e1; }
     .verdict-PASS { background: rgba(34,197,94,.25); color: #86efac; border: 1px solid rgba(34,197,94,.5); }
     .verdict-FAIL { background: rgba(239,68,68,.25); color: #fca5a5; border: 1px solid rgba(239,68,68,.5); }
+    .duration-pill { background: rgba(148,163,184,.16); color: #e2e8f0; border: 1px solid rgba(148,163,184,.3); }
     .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; color: var(--muted); }
-    .spec-box, .summary-box {
+    .spec-box, .summary-box, .prompt-box {
       margin-top: 8px;
       padding: 8px 10px;
       background: rgba(11,16,32,.65);
@@ -140,6 +165,20 @@
       font-size: 12px;
     }
     .summary-box { border-left: 3px solid var(--green); }
+    .prompt-box {
+      border-left: 3px solid var(--cyan);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11px;
+      max-height: 360px;
+      overflow-y: auto;
+    }
+    .prompt-btn {
+      padding: 3px 8px;
+      font-size: 11px;
+      background: rgba(6,182,212,.14);
+      border-color: rgba(6,182,212,.45);
+      color: #67e8f9;
+    }
     .steer-row { display: flex; gap: 6px; margin-top: 8px; }
     .steer-row input { flex: 1; }
     .steer-list { margin-top: 6px; font-size: 11px; color: #fde68a; }
@@ -179,6 +218,13 @@
   </header>
 
   <main>
+    <section class="auth-banner hidden" id="authBanner">
+      <div>
+        <strong>未连接 Swarm 鉴权：</strong>
+        请在右上角填入 <code>Swarm Token</code> 并点击 <strong>Connect</strong>，或点击 Gemini 主 Tab 左下角 <strong>Board</strong> 按钮免填进入。当前仅展示免鉴权 KPI 概览。
+      </div>
+    </section>
+
     <section class="kpi-grid" id="kpiGrid"></section>
 
     <section class="card">
@@ -203,7 +249,25 @@
       <div class="card">
         <div class="card-header">
           <span>Tasks &amp; Role Tree</span>
-          <span class="mono" id="taskCountLabel">0 tasks</span>
+          <div class="filter-bar">
+            <select id="filterState" aria-label="Filter by state">
+              <option value="ALL">State: ALL</option>
+              <option value="PENDING_SPAWN">PENDING_SPAWN</option>
+              <option value="SPAWNING">SPAWNING</option>
+              <option value="RUNNING">RUNNING</option>
+              <option value="DONE">DONE</option>
+              <option value="FAILED">FAILED</option>
+              <option value="CANCELLED">CANCELLED</option>
+            </select>
+            <select id="filterRole" aria-label="Filter by role">
+              <option value="ALL">Role: ALL</option>
+              <option value="orchestrator">orchestrator</option>
+              <option value="explorer">explorer</option>
+              <option value="fixer">fixer</option>
+              <option value="oracle">oracle</option>
+            </select>
+            <span class="mono" id="taskCountLabel">0 tasks</span>
+          </div>
         </div>
         <div class="card-body">
           <div class="task-list" id="taskList"></div>
@@ -232,10 +296,33 @@
     let tasks = [];
     let events = [];
     let counts = {};
+    let authError = '';
+    const promptCache = new Map();
+    const expandedPrompts = new Set();
 
     function getToken() { return tokenInput.value.trim(); }
     function esc(s) {
       return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    }
+
+    function setAuthBannerVisible(visible) {
+      const banner = document.getElementById('authBanner');
+      if (banner) banner.classList.toggle('hidden', !visible);
+    }
+
+    function formatDuration(createdAt, completedAt) {
+      if (!createdAt) return '';
+      const startMs = Date.parse(createdAt);
+      if (Number.isNaN(startMs)) return '';
+      const endMs = completedAt ? Date.parse(completedAt) : Date.now();
+      if (Number.isNaN(endMs)) return '';
+      const totalSec = Math.max(0, Math.floor((endMs - startMs) / 1000));
+      if (totalSec < 60) return `${totalSec}s`;
+      const hrs = Math.floor(totalSec / 3600);
+      const mins = Math.floor((totalSec % 3600) / 60);
+      const secs = totalSec % 60;
+      if (hrs > 0) return `${hrs}h ${mins}m ${secs}s`;
+      return `${mins}m ${secs}s`;
     }
 
     async function api(method, path, body) {
@@ -246,6 +333,16 @@
       const r = await fetch(path, { method, headers, body: body !== undefined ? JSON.stringify(body) : undefined });
       const data = await r.json().catch(() => ({}));
       return { status: r.status, data };
+    }
+
+    async function loadPublicHealth() {
+      try {
+        const r = await api('GET', '/swarm/health');
+        if (r.status === 200 && r.data && r.data.task_counts) {
+          counts = r.data.task_counts;
+          renderKpis();
+        }
+      } catch (_) {}
     }
 
     function renderKpis() {
@@ -283,17 +380,55 @@
 
     function renderTasks() {
       const container = document.getElementById('taskList');
-      document.getElementById('taskCountLabel').textContent = `${tasks.length} tasks`;
+      const stateFilter = document.getElementById('filterState').value;
+      const roleFilter = document.getElementById('filterRole').value;
+      const filtered = tasks.filter(t => {
+        if (stateFilter !== 'ALL' && t.state !== stateFilter) return false;
+        if (roleFilter !== 'ALL' && t.role !== roleFilter) return false;
+        return true;
+      });
+      const isFiltered = stateFilter !== 'ALL' || roleFilter !== 'ALL';
+      document.getElementById('taskCountLabel').textContent = isFiltered
+        ? `${filtered.length} / ${tasks.length} tasks`
+        : `${tasks.length} tasks`;
       if (!tasks.length) {
-        container.innerHTML = '<div class="muted">No tasks yet. Dispatch one above or via CLI.</div>';
+        if (authError) {
+          container.innerHTML = `<div class="muted">${esc(authError)}</div>`;
+        } else {
+          container.innerHTML = getToken()
+            ? '<div class="muted">No tasks yet. Dispatch one above or via CLI.</div>'
+            : '<div class="muted">未连接鉴权，填入 Swarm Token 后查看任务列表。</div>';
+        }
         return;
       }
-      const ordered = buildOrderedTasks(tasks);
+      if (!filtered.length) {
+        container.innerHTML = '<div class="muted">No tasks match the current state/role filter.</div>';
+        return;
+      }
+      const ordered = buildOrderedTasks(filtered);
       container.innerHTML = ordered.map(({ task: t, depth }) => {
         const roleCls = 'role-' + (t.role || 'worker');
         const stateCls = 'state-' + (t.state || 'PENDING_SPAWN');
         const verdictHtml = t.verdict ? `<span class="pill verdict-${esc(t.verdict)}">${esc(t.verdict)}</span>` : '';
         const skillHtml = t.skill ? `<span class="pill" style="background:#1e293b;color:#cbd5e1;">skill:${esc(t.skill)}</span>` : '';
+        const dur = formatDuration(t.created_at, t.completed_at);
+        const durationHtml = dur ? `<span class="pill duration-pill" title="Elapsed time">${esc(dur)}</span>` : '';
+        const isExpanded = expandedPrompts.has(t.task_id);
+        const cachedPrompt = promptCache.get(t.task_id);
+        const promptLenHint = t.prompt_len ? ` (${esc(t.prompt_len)})` : '';
+        const promptBtnHtml = `<button class="prompt-btn" type="button" data-action="toggle-prompt" data-task-id="${esc(t.task_id)}">${isExpanded ? 'Hide Prompt' : 'Prompt'}${promptLenHint}</button>`;
+        let promptHtml = '';
+        if (isExpanded) {
+          let bodyHtml = '<span class="muted">Loading prompt...</span>';
+          if (cachedPrompt && !cachedPrompt.loading) {
+            if (cachedPrompt.error) {
+              bodyHtml = `<span style="color:#fca5a5;">${esc(cachedPrompt.error)}</span>`;
+            } else {
+              bodyHtml = esc(cachedPrompt.prompt || '(empty prompt)');
+            }
+          }
+          promptHtml = `<div class="prompt-box"><strong>Full Initial Prompt:</strong>\n${bodyHtml}</div>`;
+        }
         const artifactsHtml = (t.artifacts && t.artifacts.length)
           ? `<div class="mono" style="margin-top:6px;">Artifacts: ${esc(JSON.stringify(t.artifacts))}</div>`
           : '';
@@ -312,17 +447,20 @@
                 <span class="mono">${esc(t.task_id)}</span>
               </div>
               <div class="badges">
+                ${durationHtml}
                 <span class="mono">${esc(t.created_at || '')}</span>
-                ${active ? `<button class="danger" onclick="cancelTask('${esc(t.task_id)}')">Cancel</button>` : ''}
+                ${promptBtnHtml}
+                ${active ? `<button class="danger" type="button" data-action="cancel" data-task-id="${esc(t.task_id)}">Cancel</button>` : ''}
               </div>
             </div>
             <div class="spec-box"><strong>Spec:</strong> ${esc(t.spec)}</div>
+            ${promptHtml}
             ${t.summary ? `<div class="summary-box"><strong>Summary:</strong>\n${esc(t.summary)}</div>` : ''}
             ${artifactsHtml}
             ${steerHtml}
             <div class="steer-row">
-              <input id="steer_${esc(t.task_id)}" placeholder="Send human_steer instruction for ${esc(t.task_id)}...">
-              <button onclick="sendSteer('${esc(t.task_id)}')">Steer</button>
+              <input class="steer-input" placeholder="Send human_steer instruction for ${esc(t.task_id)}...">
+              <button type="button" data-action="steer" data-task-id="${esc(t.task_id)}">Steer</button>
             </div>
           </div>
         `;
@@ -332,6 +470,16 @@
     function renderEvents() {
       const box = document.getElementById('eventsBox');
       document.getElementById('eventCountLabel').textContent = `${events.length} events`;
+      if (!events.length) {
+        if (authError) {
+          box.innerHTML = `<div class="muted">${esc(authError)}</div>`;
+        } else if (!getToken()) {
+          box.innerHTML = '<div class="muted">未连接鉴权，填入 Swarm Token 后查看实时事件流。</div>';
+        } else {
+          box.innerHTML = '<div class="muted">No events yet.</div>';
+        }
+        return;
+      }
       box.innerHTML = [...events].reverse().map(ev => `
         <div class="ev-row">
           <span class="muted">${esc(ev.ts || '')}</span>
@@ -343,20 +491,40 @@
     }
 
     async function refreshAll() {
+      if (!getToken()) {
+        authError = '';
+        tasks = [];
+        events = [];
+        setAuthBannerVisible(true);
+        await loadPublicHealth();
+        renderTasks();
+        renderEvents();
+        return;
+      }
       const [tRes, eRes] = await Promise.all([
         api('GET', '/swarm/tasks?limit=100'),
         api('GET', '/swarm/board.jsonl?limit=100'),
       ]);
       if (tRes.status === 200) {
+        authError = '';
+        setAuthBannerVisible(false);
         tasks = tRes.data.tasks || [];
         counts = tRes.data.task_counts || {};
         renderKpis();
         renderTasks();
       } else {
+        authError = `鉴权失败 (${tRes.status})，请检查 Swarm Token 后重试。`;
+        tasks = [];
+        setAuthBannerVisible(true);
         document.getElementById('sseStatus').textContent = `Auth error (${tRes.status})`;
+        await loadPublicHealth();
+        renderTasks();
       }
       if (eRes.status === 200) {
         events = eRes.data.events || [];
+        renderEvents();
+      } else {
+        events = [];
         renderEvents();
       }
     }
@@ -366,7 +534,15 @@
       const tok = getToken();
       localStorage.setItem('swarm_token', tok);
       if (!tok) {
+        authError = '';
+        tasks = [];
+        events = [];
+        document.getElementById('sseDot').classList.remove('ok');
         document.getElementById('sseStatus').textContent = 'Enter token to connect';
+        setAuthBannerVisible(true);
+        loadPublicHealth();
+        renderTasks();
+        renderEvents();
         return;
       }
       refreshAll();
@@ -374,6 +550,7 @@
       es.onopen = () => {
         document.getElementById('sseDot').classList.add('ok');
         document.getElementById('sseStatus').textContent = 'SSE Connected';
+        setAuthBannerVisible(false);
       };
       es.onerror = () => {
         document.getElementById('sseDot').classList.remove('ok');
@@ -395,8 +572,35 @@
       }
     }
 
-    window.sendSteer = async (taskId) => {
-      const inp = document.getElementById('steer_' + taskId);
+    async function togglePrompt(taskId) {
+      if (expandedPrompts.has(taskId)) {
+        expandedPrompts.delete(taskId);
+        renderTasks();
+        return;
+      }
+      expandedPrompts.add(taskId);
+      const cached = promptCache.get(taskId);
+      if (cached && !cached.loading && !cached.error) {
+        renderTasks();
+        return;
+      }
+      promptCache.set(taskId, { loading: true });
+      renderTasks();
+      try {
+        const r = await api('GET', `/swarm/task/${encodeURIComponent(taskId)}/prompt`);
+        if (r.status === 200) {
+          promptCache.set(taskId, { loading: false, prompt: r.data.prompt ?? '' });
+        } else {
+          promptCache.set(taskId, { loading: false, error: `Failed to load prompt (${r.status}): ${r.data.error || 'unknown error'}` });
+        }
+      } catch (err) {
+        promptCache.set(taskId, { loading: false, error: `Request failed: ${err && err.message ? err.message : err}` });
+      }
+      renderTasks();
+    }
+
+    async function sendSteer(taskId, taskItemEl) {
+      const inp = taskItemEl ? taskItemEl.querySelector('.steer-input') : null;
       const msg = inp ? inp.value.trim() : '';
       if (!msg) return;
       const r = await api('POST', '/swarm/human_steer', { task_id: taskId, message: msg });
@@ -406,15 +610,32 @@
       } else {
         alert('Steer failed: ' + JSON.stringify(r.data));
       }
-    };
+    }
 
-    window.cancelTask = async (taskId) => {
+    async function cancelTask(taskId) {
       const r = await api('POST', `/swarm/task/${encodeURIComponent(taskId)}/cancel`, { reason: 'Cancelled from /board' });
       if (r.status === 200) refreshAll();
-    };
+    }
+
+    document.getElementById('taskList').addEventListener('click', (e) => {
+      const btn = e.target.closest('button[data-action]');
+      if (!btn) return;
+      const taskId = btn.dataset.taskId;
+      if (!taskId) return;
+      const action = btn.dataset.action;
+      if (action === 'toggle-prompt') {
+        togglePrompt(taskId);
+      } else if (action === 'cancel') {
+        cancelTask(taskId);
+      } else if (action === 'steer') {
+        sendSteer(taskId, btn.closest('.task-item'));
+      }
+    });
 
     document.getElementById('connectBtn').addEventListener('click', connectSse);
     document.getElementById('refreshBtn').addEventListener('click', refreshAll);
+    document.getElementById('filterState').addEventListener('change', renderTasks);
+    document.getElementById('filterRole').addEventListener('change', renderTasks);
     document.getElementById('dSubmit').addEventListener('click', async () => {
       const role = document.getElementById('dRole').value;
       const skill = document.getElementById('dSkill').value.trim();
@@ -435,7 +656,15 @@
       }
     });
 
-    if (getToken()) connectSse();
+    if (getToken()) {
+      connectSse();
+    } else {
+      setAuthBannerVisible(true);
+      document.getElementById('sseStatus').textContent = 'Enter token to connect';
+      loadPublicHealth();
+      renderTasks();
+      renderEvents();
+    }
   </script>
 </body>
 </html>
