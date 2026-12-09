@@ -1,0 +1,4 @@
+{
+  "url": "https://bridge.example.com:2087",
+  "token": "<YOUR_SWARM_TOKEN_FROM_VPS_data_swarm_token>"
+}

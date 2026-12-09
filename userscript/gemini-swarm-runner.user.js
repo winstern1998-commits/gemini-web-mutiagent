@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Gemini Web Swarm Runner
 // @namespace    https://github.com/winstern1998-commits/gemini-web-mutiagent
-// @version      0.2.4
+// @version      0.3.0
 // @description  Multi-agent swarm orchestrator runner for Gemini Web Task Mode (polls /swarm/pending_spawns, spawns isolated Task tabs, injects prompts, auto-closes on DONE).
 // @author       winstern1998-commits
 // @match        https://gemini.google.com/*
@@ -11,9 +11,7 @@
 // @grant        GM_setValue
 // @grant        GM_registerMenuCommand
 // @grant        window.close
-// @connect      bridge.winstern.uk
-// @connect      localhost
-// @connect      127.0.0.1
+// @connect      *
 // @run-at       document-idle
 // ==/UserScript==
 
@@ -21,7 +19,7 @@
   'use strict';
 
   const DEFAULT_CONFIG = {
-    baseUrl: 'https://bridge.winstern.uk:2087',
+    baseUrl: '',
     token: '',
     pollIntervalMs: 4000,
     openActive: false, // false = background tab, true = foreground tab (Phase 2 experiment toggle)
@@ -397,8 +395,8 @@
 
       const btnOrch = makeBtn('+ Orchestrator', async () => {
         const c = loadConfig();
-        if (!c.token) {
-          setHudDetail('Click [Config] to set Swarm Token first', '#fbbf24');
+        if (!c.baseUrl || !c.token) {
+          setHudDetail('Click [Config] to set Swarm URL & Token first', '#fbbf24');
           return;
         }
         try {
@@ -501,8 +499,8 @@
       setHudDetail('Master polling paused');
       return;
     }
-    if (!cfg.token) {
-      setHudDetail('Click [Config] to set Swarm Token', '#fbbf24');
+    if (!cfg.baseUrl || !cfg.token) {
+      setHudDetail('Click [Config] to set Swarm URL & Token', '#fbbf24');
       return;
     }
     if (!acquireOrRenewMasterLock()) {
@@ -569,7 +567,7 @@
   async function startWorkerMode(workerCtx) {
     createHud(true, workerCtx);
     const cfg = loadConfig();
-    if (!cfg.token) {
+    if (!cfg.baseUrl || !cfg.token) {
       setHudDetail('Missing Swarm Token! Set it in Master tab Config.', '#f87171');
       return;
     }

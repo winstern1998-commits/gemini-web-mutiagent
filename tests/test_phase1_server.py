@@ -24,14 +24,14 @@ class TestPhase1SwarmServer(unittest.TestCase):
         self.builder = PromptBuilder(
             roles_dir=self.roles_dir,
             skills_dir=self.skills_dir,
-            public_url="https://bridge.winstern.uk:2087",
+            public_url="https://bridge.example.com:2087",
         )
         self.server = SwarmHTTPServer(
             ("127.0.0.1", 0),
             self.store,
             self.builder,
             self.token,
-            "https://bridge.winstern.uk:2087",
+            "https://bridge.example.com:2087",
         )
         self.port = self.server.server_address[1]
         self.base = f"http://127.0.0.1:{self.port}"

@@ -465,7 +465,7 @@ def parse_args() -> argparse.Namespace:
     ap.add_argument("--token", default=None)
     ap.add_argument(
         "--public-url",
-        default=os.environ.get("SWARM_PUBLIC_URL", "https://bridge.winstern.uk:2087"),
+        default=os.environ.get("SWARM_PUBLIC_URL", "http://127.0.0.1:8766"),
     )
     ap.add_argument("--bridge-card-file", default=os.environ.get("SWARM_BRIDGE_CARD_FILE", ""))
     return ap.parse_args()

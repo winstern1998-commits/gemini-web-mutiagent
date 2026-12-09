@@ -10,7 +10,7 @@ import urllib.request
 from pathlib import Path
 from typing import Any, Dict, Optional, Tuple
 
-DEFAULT_SWARM_URL = "https://bridge.winstern.uk:2087"
+DEFAULT_SWARM_URL = "http://127.0.0.1:8766"
 DEFAULT_UA = "Mozilla/5.0 (compatible; Google-Agent; +https://developers.google.com/crawling/docs/crawlers-fetchers/google-agent)"
 
 

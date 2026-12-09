@@ -135,7 +135,7 @@ class PromptBuilder:
             "## Swarm Control Cheatsheet\n\n"
             f"- Swarm URL: `{self.public_url}`\n"
             f"- Swarm Token: `{token_hint}`\n"
-            "- On WSL (`/home/lee/projects/gemini-web-mutiagent`), `~/.config/gemini-swarm/config.json` is preconfigured.\n"
+            "- CLI config file: `~/.config/gemini-swarm/config.json` (or `SWARM_URL` / `SWARM_TOKEN` env vars).\n"
             "- Dispatch sub-agent: `python3 cli/swarm_dispatch.py --role <explorer|fixer|oracle> --title \"简短标题\" [--skill ascend_op_dev] --spec \"...\"`\n"
             "- Wait (90-120s segments): `python3 cli/swarm_wait.py --task-id <id> --timeout 100`\n"
             "- Inspect / Cancel: `python3 cli/swarm_status.py [--task-id <id>] [--cancel <id>]`"

@@ -1,0 +1,6 @@
+- Bridge URL: `https://bridge.example.com:2087`
+- Authorization Header: `Authorization: Bearer <YOUR_BRIDGE_CLIENT_TOKEN>`
+- Default Target Node ID: `<YOUR_NODE_ID>` (e.g., `wsl` or `gpu-node-1`)
+- List online nodes: `GET https://bridge.example.com:2087/nodes`
+- Execute shell command: `POST https://bridge.example.com:2087/exec` with JSON `{"node_id":"<YOUR_NODE_ID>","cmd":"..."}`
+- Read/Write file: `GET /file?node_id=<YOUR_NODE_ID>&path=...` or `PUT /file` with JSON `{"node_id":"<YOUR_NODE_ID>","path":"...","content":"...","encoding":"utf-8"}`
