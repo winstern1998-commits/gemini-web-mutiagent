@@ -118,3 +118,28 @@ class PromptBuilder:
         sections.append(protocol)
 
         return "\n\n---\n\n".join(sections) + "\n"
+
+    def build_orchestrator_bootstrap(self, *, swarm_token: Optional[str] = None) -> str:
+        sections = []
+        role_tpl = self._read_template(self.roles_dir, "orchestrator")
+        if role_tpl:
+            sections.append(role_tpl)
+        else:
+            sections.append("You are the Orchestrator for Gemini Web Swarm.")
+
+        if self.default_bridge_card:
+            sections.append(f"## Environment & Bridge Card\n\n{self.default_bridge_card}")
+
+        token_hint = swarm_token or "<SWARM_TOKEN>"
+        cli_guide = (
+            "## Swarm Control Cheatsheet\n\n"
+            f"- Swarm URL: `{self.public_url}`\n"
+            f"- Swarm Token: `{token_hint}`\n"
+            "- On WSL (`/home/lee/projects/gemini-web-mutiagent`), `~/.config/gemini-swarm/config.json` is preconfigured.\n"
+            "- Dispatch sub-agent: `python3 cli/swarm_dispatch.py --role <explorer|fixer|oracle> --title \"简短标题\" [--skill ascend_op_dev] --spec \"...\"`\n"
+            "- Wait (90-120s segments): `python3 cli/swarm_wait.py --task-id <id> --timeout 100`\n"
+            "- Inspect / Cancel: `python3 cli/swarm_status.py [--task-id <id>] [--cancel <id>]`"
+        )
+        sections.append(cli_guide)
+        sections.append("## 【本轮任务目标】\n\n")
+        return "\n\n---\n\n".join(sections)

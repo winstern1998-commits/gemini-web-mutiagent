@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Gemini Web Swarm Runner
 // @namespace    https://github.com/winstern1998-commits/gemini-web-mutiagent
-// @version      0.2.3
+// @version      0.2.4
 // @description  Multi-agent swarm orchestrator runner for Gemini Web Task Mode (polls /swarm/pending_spawns, spawns isolated Task tabs, injects prompts, auto-closes on DONE).
 // @author       winstern1998-commits
 // @match        https://gemini.google.com/*
@@ -395,6 +395,32 @@
         GM_openInTab(url, { active: true });
       });
 
+      const btnOrch = makeBtn('+ Orchestrator', async () => {
+        const c = loadConfig();
+        if (!c.token) {
+          setHudDetail('Click [Config] to set Swarm Token first', '#fbbf24');
+          return;
+        }
+        try {
+          setHudDetail('Fetching Orchestrator prefix...');
+          const resp = await apiRequest('GET', '/swarm/orchestrator_prompt');
+          if (resp.status !== 200 || !resp.json || !resp.json.prompt) {
+            setHudDetail(`Orchestrator fetch HTTP ${resp.status}`, '#f87171');
+            return;
+          }
+          await ensureTaskModeSelected(8000);
+          const inputEl = await waitForInputBox(15000);
+          await injectPromptText(inputEl, resp.json.prompt);
+          inputEl.focus();
+          setHudDetail('Orchestrator prefix injected — type your goal & press Enter!', '#34d399');
+        } catch (err) {
+          setHudDetail('Inject error: ' + (err && err.message ? err.message : String(err)), '#f87171');
+        }
+      });
+      btnOrch.style.background = '#312e81';
+      btnOrch.style.borderColor = '#6366f1';
+
+      btnRow.appendChild(btnOrch);
       btnRow.appendChild(btnMaster);
       btnRow.appendChild(btnActive);
       btnRow.appendChild(btnCfg);

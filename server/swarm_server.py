@@ -24,7 +24,7 @@ if __package__ in (None, ""):
 from server.prompt_builder import PromptBuilder
 from server.state_store import SwarmStateStore
 
-VERSION = "0.2.1"
+VERSION = "0.2.2"
 
 
 def load_or_create_token(data_dir: Path, explicit_token: Optional[str]) -> Tuple[str, Path]:
@@ -187,6 +187,14 @@ class SwarmRequestHandler(BaseHTTPRequestHandler):
             return
 
         if not self._require_auth(query):
+            return
+
+        if path == "/swarm/orchestrator_prompt":
+            builder: PromptBuilder = self.server.prompt_builder  # type: ignore[attr-defined]
+            prompt = builder.build_orchestrator_bootstrap(
+                swarm_token=self.server.token,  # type: ignore[attr-defined]
+            )
+            self._send_json(HTTPStatus.OK, {"role": "orchestrator", "prompt": prompt})
             return
 
         if path == "/swarm/pending_spawns":

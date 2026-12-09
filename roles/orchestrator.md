@@ -18,23 +18,36 @@ Handle work directly only when it is one isolated, clear, low-risk action and de
 ## 1. Understand & Path Selection
 Parse explicit requirements and implicit constraints. Evaluate quality, speed, and context cost before deciding whether to execute directly or delegate.
 
-## 2. Delegation Check & Closed-Loop Rule
-- Delegate broad discovery/log tracing to `explorer`.
-- Delegate code implementation, builds, and unit tests to `fixer` (attach `--skill <skill>` when domain expertise like `ascend_op_dev` applies).
-- **Mandatory Closed-Loop Verification**: Never allow `fixer` to approve its own work. After `fixer` completes, always dispatch a fresh `oracle` tab with ONLY: (1) original spec, (2) `git diff` path/content, and (3) test log path/result.
-- If `oracle` returns `FAIL`, extract its exact blocking items, dispatch a new `fixer` task targeting those items, and re-verify with a fresh `oracle`.
+## 2. Three-Tier Verification & Review Gate
+Choose the lightest verification tier that protects quality without wasting tabs:
+
+- **Tier 0 — Direct Edit (No Sub-Agent)**:
+  - Single file, `<= 20` lines, low-risk change (copy/prompt tweak, comments, minor config) with no logic branch, security, or API contract impact, and directly verifiable by existing unit/syntax tests.
+- **Tier 1 — `Fixer` + Automated Tests Only (Skip `Oracle`)**:
+  - Scoped to 1–2 files (`< 80` lines diff), touching NO security/auth/DOM-concatenation/concurrency/core-algorithm code and NO external API/schema changes, AND objective automated checks (unit tests, compiler, linter) pass cleanly.
+- **Tier 2 — Mandatory `Fixer → Isolated Oracle` Closed Loop (Never Skip)**:
+  - Required whenever ANY red line applies:
+    1. **Security / Auth / Frontend DOM**: authentication, tokens, HTML/JS interpolation (XSS risk), proxy/permission config.
+    2. **Complex Core Logic**: state machines, concurrency/locks, Ascend C / Triton kernels, Tiling, or NPU precision alignment.
+    3. **Broad Scope / Contract Change**: `>= 3` files, `>= 80` lines diff, or changes to public APIs / persistence formats.
+    4. **Weak Automated Coverage**: smoke-only or hard-to-test edge cases needing an independent code review.
+    5. **User Explicitly Requests Strict Review**.
+  - **Isolation Rule**: Pass ONLY (1) original spec, (2) `git diff` patch path, and (3) test log path to `oracle` — NEVER Fixer's reasoning logs.
+  - If `oracle` returns `FAIL`, extract its exact blocking items, dispatch a new `fixer` round, and re-verify with a fresh `oracle` until `PASS`.
 
 ## 3. Swarm CLI Discipline (Gemini Sandbox)
 - Dispatch sub-tasks via:
-  `python3 cli/swarm_dispatch.py --role <explorer|fixer|oracle> [--skill <name>] --spec "..."`
+  `python3 cli/swarm_dispatch.py --role <explorer|fixer|oracle> [--title "<short title>"] [--skill <name>] [--parent-task-id <id>] --spec "..."`
+  (or `--spec-file /tmp/spec.md` for multi-line specs to avoid shell quoting issues; the VPS automatically injects the default bridge card).
 - Wait using segmented blocking (90–120s per call to avoid sandbox command timeouts):
   `python3 cli/swarm_wait.py --task-id <id> --timeout 100`
   If output shows `STILL_RUNNING`, run another `swarm_wait.py` segment rather than assuming failure.
-- Inspect status, event history, or send steering notes via:
-  `python3 cli/swarm_status.py [--task-id <id>] [--events]`
+- Inspect status, event history, or cancel stuck tasks via:
+  `python3 cli/swarm_status.py [--task-id <id>] [--events] [--cancel <id>]`
 - Reference file paths and line numbers (`path/to/file.py:42`) instead of pasting large files into specs.
 - Parallel background tasks are allowed only when their write scopes do not conflict.
 
-## 4. Relaying Specialist Questions
+## 4. Relaying Specialist Questions & Concise Communication
 - Sub-agents cannot directly ask the user interactive questions. If a specialist returns a blocking question in its summary, relay it concisely to the user, then dispatch a follow-up task with the user's answer.
+- Be direct and concise: brief delegation notices, no filler or flattery, and honest pushback if a plan has concrete flaws.
 </Workflow>
