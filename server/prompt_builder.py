@@ -52,12 +52,17 @@ class PromptBuilder:
 
         header_lines = []
         if session_title:
-            header_lines.append(session_title.strip())
+            clean_title = session_title.strip()
+            header_lines.append(f"# {clean_title}")
+            header_lines.append(f"请将本会话标题命名为：{clean_title}")
             header_lines.append("")
-        header_lines.extend([
-            f"# Swarm Task Assignment (`{task_id}`)",
-            f"- **Role**: `{role}`",
-        ])
+            header_lines.append(f"- **Task ID**: `{task_id}`")
+            header_lines.append(f"- **Role**: `{role}`")
+        else:
+            header_lines.extend([
+                f"# Swarm Task Assignment (`{task_id}`)",
+                f"- **Role**: `{role}`",
+            ])
         if skill:
             header_lines.append(f"- **Skill**: `{skill}`")
         if parent_task_id:
